@@ -325,6 +325,7 @@ www.meshiplaw.com/lyra.
           {:else}
             <ul class="divide-y divide-slate-100 dark:divide-neutral-800">
               {#each player.upNext as item, idx (item.source + (item.track.id ?? item.track.title) + idx)}
+                {@const artists = item.context.trackArtistNames[item.track.id]}
                 <li class="group flex items-center gap-3 py-2.5">
                   <div
                     class="w-6 shrink-0 text-right text-xs text-slate-400 tabular-nums dark:text-neutral-500"
@@ -340,11 +341,13 @@ www.meshiplaw.com/lyra.
                     <div
                       class="truncate text-xs text-slate-500 dark:text-neutral-400"
                     >
-                      {item.context.trackArtistNames[item.track.id] ?? ""}
+                      {artists ?? ""}
                       {#if item.context.title}
-                        <span class="text-slate-300 dark:text-neutral-600"
-                          >&middot;</span
-                        >
+                        {#if artists}
+                          <span class="text-slate-300 dark:text-neutral-600"
+                            >&middot;</span
+                          >
+                        {/if}
                         {item.context.title}
                       {/if}
                     </div>

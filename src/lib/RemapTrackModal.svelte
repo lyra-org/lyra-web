@@ -60,7 +60,7 @@ www.meshiplaw.com/lyra.
 {#snippet trackLine(t: TrackResponse)}
   <span class="block truncate">{t.title}</span>
   <span class="block truncate text-xs text-slate-500 dark:text-neutral-400">
-    {artistNames(t)}{t.releases?.[0] ? ` · ${t.releases[0].title}` : ""}
+    {[artistNames(t), t.releases?.[0]?.title].filter(Boolean).join(" · ")}
   </span>
 {/snippet}
 

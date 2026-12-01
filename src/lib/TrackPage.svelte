@@ -49,6 +49,18 @@ www.meshiplaw.com/lyra.
   let error = $derived(resource.error);
 
   let release = $derived(track?.releases?.[0] ?? null);
+  let facts = $derived.by(() => {
+    if (!track) return [];
+    const position =
+      track.disc != null && track.disc_total != null && track.disc_total > 1
+        ? `Disc ${track.disc}${track.track != null ? `, track ${track.track}` : ""}`
+        : track.track != null && `Track ${track.track}`;
+    return [
+      track.duration_ms != null && formatDuration(track.duration_ms),
+      position,
+      track.year != null && String(track.year),
+    ].filter(Boolean);
+  });
 
   // The files of an unavailable track, to tell why it can't play.
   let files = $state<{ trackId: string; entries: EntryResponse[] } | null>(
@@ -219,27 +231,12 @@ www.meshiplaw.com/lyra.
               {release.title}
             </a>
           {/if}
-          {#if track.duration_ms != null}
-            {#if release?.title}<span
-                class="text-slate-300 dark:text-neutral-600">&middot;</span
-              >{/if}
-            <span>{formatDuration(track.duration_ms)}</span>
-          {/if}
-          {#if track.disc != null && track.disc_total != null && track.disc_total > 1}
-            <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
-            <span
-              >Disc {track.disc}{track.track != null
-                ? `, track ${track.track}`
-                : ""}</span
-            >
-          {:else if track.track != null}
-            <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
-            <span>Track {track.track}</span>
-          {/if}
-          {#if track.year != null}
-            <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
-            <span>{track.year}</span>
-          {/if}
+          {#each facts as fact, i (i)}
+            {#if release?.title || i > 0}
+              <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
+            {/if}
+            <span>{fact}</span>
+          {/each}
         </div>
 
         <div class="mt-4 flex items-center gap-2">

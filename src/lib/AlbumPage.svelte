@@ -53,8 +53,13 @@ www.meshiplaw.com/lyra.
   let showCovers = $state(false);
 
   let cover = $derived(album ? shownCover(album.id, album.cover) : null);
-  let releaseYear = $derived(
-    album?.release_date ? album.release_date.slice(0, 4) : null,
+  let facts = $derived(
+    [
+      album?.release_date?.slice(0, 4),
+      album?.genres?.join(", "),
+      album?.tracks &&
+        `${album.tracks.length} track${album.tracks.length !== 1 ? "s" : ""}`,
+    ].filter(Boolean),
   );
   let multiDisc = $derived(
     album?.tracks?.some((t) => t.disc_total != null && t.disc_total > 1) ??
@@ -232,23 +237,12 @@ www.meshiplaw.com/lyra.
         <div
           class="mt-2 flex flex-wrap gap-2 text-sm text-slate-500 dark:text-neutral-400"
         >
-          {#if releaseYear}
-            <span>{releaseYear}</span>
-          {/if}
-          {#if album.genres && album.genres.length > 0}
-            {#if releaseYear}<span class="text-slate-300 dark:text-neutral-600"
-                >&middot;</span
-              >{/if}
-            <span>{album.genres.join(", ")}</span>
-          {/if}
-          {#if album.tracks}
-            <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
-            <span
-              >{album.tracks.length} track{album.tracks.length !== 1
-                ? "s"
-                : ""}</span
-            >
-          {/if}
+          {#each facts as fact, i (i)}
+            {#if i > 0}
+              <span class="text-slate-300 dark:text-neutral-600">&middot;</span>
+            {/if}
+            <span>{fact}</span>
+          {/each}
         </div>
       </div>
     </div>
