@@ -21,6 +21,7 @@ export type AppRoute =
   | { page: "playlists" }
   | { page: "playlist"; id: string }
   | { page: "now_playing" }
+  | { page: "link" }
   | { page: "search"; query: string };
 
 export type HeaderMixConfig = {
@@ -42,6 +43,7 @@ export function headerMixForRoute(
 ): HeaderMixConfig | null {
   switch (route.page) {
     case "login":
+    case "link":
     case "library_artists":
     case "library_genres":
     case "playlists":

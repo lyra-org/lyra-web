@@ -11,6 +11,28 @@ export interface Session {
 
 export type LoginResponse = Session;
 
+// A sign-in this device started, for a signed-in device to approve by `code`.
+// The device claims it with `secret`. Times are RFC 3339.
+export interface BegunDeviceLogin {
+  code: string;
+  secret: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export type DeviceLoginClaim =
+  | { status: "pending" }
+  | { status: "complete"; token: string };
+
+// The device behind a code, as its approver sees it. Times are RFC 3339.
+export interface DeviceLoginPreview {
+  client_name: string | null;
+  // An IPv4 address or an IPv6 /64; null when the server doesn't know it.
+  address: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
 // One page of a list endpoint. `total` counts the whole list under the
 // request's filters, and `offset` is where `items` starts in it: the requested
 // offset, or `total` when that is past the end.

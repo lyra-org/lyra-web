@@ -24,6 +24,7 @@ www.meshiplaw.com/lyra.
   import Player from "./lib/Player.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import DevicesPanel from "./lib/DevicesPanel.svelte";
+  import DeviceLoginApproval from "./lib/DeviceLoginApproval.svelte";
   import DeviceIcon from "./lib/DeviceIcon.svelte";
   import SearchNav from "./lib/SearchNav.svelte";
   import SearchResults from "./lib/SearchResults.svelte";
@@ -89,6 +90,8 @@ www.meshiplaw.com/lyra.
   let hash = $state(window.location.hash);
   let settingsOpen = $state(false);
   let moreAnchor = $state<MenuAnchor | null>(null);
+  let accountAnchor = $state<MenuAnchor | null>(null);
+  let deviceLoginOffered = $derived(setup.info?.auth_enabled !== false);
   let searchQuery = $state("");
   let committedSearchQuery = $state("");
 
@@ -206,6 +209,7 @@ www.meshiplaw.com/lyra.
     | { page: "playlists" }
     | { page: "playlist"; id: string }
     | { page: "now_playing" }
+    | { page: "link" }
     | { page: "search"; query: string };
 
   let route = $derived.by((): Route => {
@@ -214,6 +218,7 @@ www.meshiplaw.com/lyra.
     if (!auth.isLoggedIn) return { page: "login" };
 
     if (hash === "#/now-playing") return { page: "now_playing" };
+    if (hash === "#/link") return { page: "link" };
 
     const searchMatch = hash.match(/^#\/search(?:\?(.*))?$/);
     if (searchMatch) {
@@ -599,12 +604,50 @@ www.meshiplaw.com/lyra.
           {/if}
         </button>
         <button
-          class="hidden text-sm text-slate-500 hover:text-slate-700 sm:block dark:text-neutral-400 dark:hover:text-neutral-200"
-          disabled={loggingOut}
-          onclick={logOut}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={accountAnchor != null}
+          class="hidden items-center gap-1 rounded-full px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700 sm:flex dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-neutral-200"
+          onclick={(e) =>
+            (accountAnchor = accountAnchor
+              ? null
+              : anchorBelow(e.currentTarget))}
         >
-          Log out
+          {auth.me?.username ?? "Account"}
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              fill-rule="evenodd"
+              d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
+              clip-rule="evenodd"
+            />
+          </svg>
         </button>
+        {#if accountAnchor}
+          <ContextMenu
+            anchor={accountAnchor}
+            onclose={() => (accountAnchor = null)}
+          >
+            {#if deviceLoginOffered}
+              <MenuItem
+                onclick={() => {
+                  accountAnchor = null;
+                  window.location.hash = "#/link";
+                }}>Sign in a device</MenuItem
+              >
+            {/if}
+            <MenuItem
+              onclick={() => {
+                accountAnchor = null;
+                logOut();
+              }}>Log out</MenuItem
+            >
+          </ContextMenu>
+        {/if}
         <button
           type="button"
           aria-label={pluginUpdates.awaitingApproval > 0
@@ -653,6 +696,14 @@ www.meshiplaw.com/lyra.
                 >
               {/if}
             </MenuItem>
+            {#if deviceLoginOffered}
+              <MenuItem
+                onclick={() => {
+                  moreAnchor = null;
+                  window.location.hash = "#/link";
+                }}>Sign in a device</MenuItem
+              >
+            {/if}
             <MenuItem
               onclick={() => {
                 moreAnchor = null;
@@ -725,6 +776,8 @@ www.meshiplaw.com/lyra.
           {/key}
         {:else if route.page === "now_playing"}
           <NowPlayingPage />
+        {:else if route.page === "link"}
+          <DeviceLoginApproval />
         {:else}
           <LibraryList />
         {/if}

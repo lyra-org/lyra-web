@@ -5,6 +5,9 @@
 
 import type {
   ApiKeyResponse,
+  BegunDeviceLogin,
+  DeviceLoginClaim,
+  DeviceLoginPreview,
   CreatedApiKeyResponse,
   ReleaseResponse,
   ReleaseChainsResponse,
@@ -269,6 +272,26 @@ export function loginUser(
     password,
     client_name: browserClientName(),
   });
+}
+
+export function beginDeviceLogin(): Promise<BegunDeviceLogin> {
+  return post<BegunDeviceLogin>("/users/device-logins", {
+    client_name: browserClientName(),
+  });
+}
+
+export function claimDeviceLogin(secret: string): Promise<DeviceLoginClaim> {
+  return post<DeviceLoginClaim>("/users/device-logins/claim", { secret });
+}
+
+export function previewDeviceLogin(code: string): Promise<DeviceLoginPreview> {
+  return post<DeviceLoginPreview>("/users/device-logins/approve/preview", {
+    code,
+  });
+}
+
+export function approveDeviceLogin(code: string): Promise<void> {
+  return post<void>("/users/device-logins/approve", { code });
 }
 
 // Revokes the current session on the server. Failures are ignored so that
