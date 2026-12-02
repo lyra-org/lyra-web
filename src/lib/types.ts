@@ -149,6 +149,9 @@ export interface QueueResponse extends QueueSnapshot {
   // Where to resume the current track: its play's position, or 0 once it
   // completed or when it moved because the stored one can't be played.
   position_ms: number;
+  // Tracks the caller can't play were left out, so this isn't the stored
+  // queue: replace it with this one before reporting progress.
+  pruned: boolean;
 }
 
 export type EntityType = "release" | "artist" | "track";

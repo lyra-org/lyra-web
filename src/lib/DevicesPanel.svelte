@@ -53,6 +53,7 @@ www.meshiplaw.com/lyra.
     return (
       devices.online &&
       player.currentTrack != null &&
+      !player.restored &&
       !player.loading &&
       devices.pendingTarget == null &&
       c.supported_commands.includes("handoff_queue")
@@ -565,9 +566,11 @@ www.meshiplaw.com/lyra.
                     type="button"
                     class={pillButton}
                     disabled={!canMoveTo(c)}
-                    title={player.currentTrack
-                      ? undefined
-                      : "Nothing is playing in this browser"}
+                    title={!player.currentTrack
+                      ? "Nothing is playing in this browser"
+                      : player.restored
+                        ? "Play it here first"
+                        : undefined}
                     onclick={() => devices.moveTo(c.id)}
                   >
                     Play on this

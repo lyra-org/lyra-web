@@ -77,6 +77,7 @@ www.meshiplaw.com/lyra.
   $effect(() => {
     if (auth.isLoggedIn) {
       wsConnect();
+      untrack(() => player.restore());
     } else {
       wsDisconnect();
     }

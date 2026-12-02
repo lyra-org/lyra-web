@@ -20,6 +20,7 @@ import {
   fetchPlaybackQueue,
   fetchTrackDetail,
   replacePlaybackQueue,
+  reportLeftPlay,
   reportPlaybackProgress,
 } from "./api";
 import { onForwardedCommand, sendHandoff } from "./ws.svelte.ts";
@@ -75,6 +76,23 @@ let queueSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let handingOff = false;
 // Set when the queue changed here since the server last got it.
 let queueDirty = false;
+// The play this tab left before a reload, shown paused where it was. Nothing
+// streams or reports for it until it plays.
+let restored = $state<{ playId: string | null; positionMs: number } | null>(
+  null,
+);
+let restoredStart: Promise<void> | null = null;
+let restoreStarted = false;
+// The restored playback as the server had it, until this tab plays on from
+// it. Another tab can take it meanwhile, as a duplicated tab can.
+let unclaimed: {
+  playbackId: string;
+  playId: string | null;
+  revision: number;
+} | null = null;
+// The restored context, whose tracks other than `loadedId` are placeholders
+// until they're needed.
+let unfilled: { context: PlaybackContext; loadedId: string } | null = null;
 // Server writes run one at a time so each sees the revision the last left.
 let serverWrites: Promise<unknown> = Promise.resolve();
 
@@ -328,6 +346,31 @@ function unshuffledOrder(
   return ids;
 }
 
+// This tab's playback outlives a reload, which restores it, but not the tab.
+const STORED_PLAYBACK_KEY = "lyra.playback";
+
+function storedPlaybackId(): string | null {
+  try {
+    return sessionStorage.getItem(STORED_PLAYBACK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+// Forgets `id` unless the tab has moved on to another playback since.
+function forgetPlayback(id: string) {
+  if (storedPlaybackId() === id) rememberPlayback(null);
+}
+
+function rememberPlayback(id: string | null) {
+  try {
+    if (id == null) sessionStorage.removeItem(STORED_PLAYBACK_KEY);
+    else sessionStorage.setItem(STORED_PLAYBACK_KEY, id);
+  } catch {
+    // Without storage a reload starts with nothing.
+  }
+}
+
 function serialize<T>(task: () => Promise<T>): Promise<T> {
   const run = serverWrites.then(task, task);
   serverWrites = run.catch(() => {});
@@ -382,17 +425,26 @@ async function bindCurrentTrack(
   trackPlayId: string,
   adopt?: { playbackId: string; revision: number },
 ) {
+  const claim = unclaimed;
+  unclaimed = null;
   if (adopt) {
     playbackId = adopt.playbackId;
     playbackQueueRevision = adopt.revision;
+    rememberPlayback(playbackId);
     return;
+  }
+  if (claim && playbackId === claim.playbackId && !(await isLeft(claim))) {
+    playbackId = null;
   }
   const snapshot = queueSnapshot();
   if (snapshot == null) return;
   queueDirty = false;
+  // A stop meanwhile leaves the tab nothing to come back to.
+  const current = () => playId === trackPlayId;
   if (playbackId != null) {
     try {
       await writeQueue(playbackId, snapshot);
+      if (current()) rememberPlayback(playbackId);
       return;
     } catch {
       // Gone or no longer ours; start a new one.
@@ -405,6 +457,7 @@ async function bindCurrentTrack(
   }
   playbackId = pb.id;
   playbackQueueRevision = pb.queue_revision;
+  if (current()) rememberPlayback(playbackId);
 }
 
 // Reports the current play. Values are taken now; the revision when sent.
@@ -487,6 +540,24 @@ audio.addEventListener("pause", () => {
   }
 });
 
+// The server pauses a play once this page's connection closes, where the
+// last report left it, so a reload would go back to that report.
+window.addEventListener("pagehide", () => {
+  const id = playbackId;
+  const trackId = currentTrack?.id;
+  if (id == null || !trackId || playId == null) return;
+  if (loading || handingOff || audio.paused) return;
+  reportLeftPlay(id, {
+    queueRevision: playbackQueueRevision,
+    trackId,
+    playId,
+    positionMs: Math.round(audio.currentTime * 1000),
+    durationMs: Number.isFinite(audio.duration)
+      ? Math.round(audio.duration * 1000)
+      : undefined,
+  });
+});
+
 // A track that fails while starting is handled where it starts.
 audio.addEventListener("error", () => {
   if (loading || handingOff || playId == null) return;
@@ -546,12 +617,14 @@ async function playTrackInternal(
 ) {
   if (!track.id) return;
 
+  restored = null;
   stopReportInterval();
   if (playId != null) reportProgress("stopped");
 
   const previousContext = playbackContext;
   currentTrack = track;
   playbackContext = context;
+  fillUnfilled();
   if (previousContext !== context) {
     skippedUpNextIds = new Set();
   }
@@ -715,7 +788,9 @@ function togglePlayback() {
 // A track that failed to start has no audio to resume, so it starts again.
 function resume() {
   if (!currentTrack) return;
-  if (!audio.hasAttribute("src")) {
+  if (restored) {
+    restoredStart ??= startRestored().finally(() => (restoredStart = null));
+  } else if (!audio.hasAttribute("src")) {
     if (playbackContext) playTrackInternal(currentTrack, playbackContext);
   } else if (audio.error || streamMayHaveLapsed()) {
     reloadStream(true);
@@ -806,6 +881,7 @@ function stop(): Promise<void> {
   stopReportInterval();
   const report = playId != null ? reportProgress("stopped") : Promise.resolve();
   clearLocal();
+  rememberPlayback(null);
   return report;
 }
 
@@ -817,6 +893,9 @@ function clearLocal() {
     queueSyncTimer = null;
   }
   playId = null;
+  restored = null;
+  unclaimed = null;
+  unfilled = null;
   loading = false;
   audio.pause();
   audio.removeAttribute("src");
@@ -852,6 +931,7 @@ async function handOffTo(target: string): Promise<void> {
     }
     // The playback is the target's now; a fresh one holds the next play here.
     playbackId = null;
+    rememberPlayback(null);
     clearLocal();
   } catch (e) {
     if (playId != null) startReportInterval();
@@ -882,6 +962,10 @@ async function fillContextTracks(context: PlaybackContext, loadedId: string) {
         if (playbackContext !== context) return;
         context.tracks[next.i] = track;
         context.trackArtistNames[track.id] = artistNamesOf(track);
+        // A placeholder can start playing before its details arrive.
+        if (currentTrack?.id === track.id && !currentTrack.title) {
+          currentTrack = track;
+        }
       } catch {
         // The row keeps its placeholder.
       }
@@ -890,11 +974,18 @@ async function fillContextTracks(context: PlaybackContext, loadedId: string) {
   await Promise.all(Array.from({ length: 6 }, worker));
 }
 
-// Plays a server queue here, from `positionMs` of its current track.
-async function playQueue(
-  snapshot: QueueSnapshot & { revision: number },
-  options: StartOptions & { adoptPlayback?: string },
-) {
+// Loads the restored context's tracks while it is still the one playing.
+function fillUnfilled() {
+  const pending = unfilled;
+  unfilled = null;
+  if (pending && playbackContext === pending.context) {
+    fillContextTracks(pending.context, pending.loadedId);
+  }
+}
+
+// A server queue as this browser plays it: its current track loaded, the
+// others placeholders until filled.
+async function contextOfQueue(snapshot: QueueSnapshot) {
   // A track queued twice would confuse the up-next order, so keep one: the
   // current track where the queue plays it, any other its first time.
   const currentId = snapshot.track_ids[snapshot.current_index];
@@ -917,17 +1008,123 @@ async function playQueue(
     trackArtistNames: { [current.id]: artistNamesOf(current) },
     coverFromTrack: true,
   };
+  return { current, context, shuffledIds: unshuffled ? ids : null };
+}
+
+// Plays a server queue here, from `positionMs` of its current track.
+async function playQueue(
+  snapshot: QueueSnapshot & { revision: number },
+  options: StartOptions & { adoptPlayback?: string },
+) {
+  const loaded = await contextOfQueue(snapshot);
   queue = [];
   skippedUpNextIds = new Set();
-  shuffle = unshuffled != null;
-  shuffledIds = shuffle ? ids : [];
-  await playTrackInternal(current, context, {
+  shuffle = loaded.shuffledIds != null;
+  shuffledIds = loaded.shuffledIds ?? [];
+  await playTrackInternal(loaded.current, loaded.context, {
     ...options,
     adopt: options.adoptPlayback
       ? { playbackId: options.adoptPlayback, revision: snapshot.revision }
       : undefined,
   });
-  if (playbackContext) fillContextTracks(playbackContext, currentId);
+  if (playbackContext) fillContextTracks(playbackContext, loaded.current.id);
+}
+
+// The page before a reload may still hold its playback until the server
+// sees that page's connection close.
+const RESTORE_RETRY_MS = 2_000;
+
+// Shows the queue this tab played before a reload where it was left, paused.
+// A queue that was stopped, finished or moved to another device stays gone.
+async function restore() {
+  if (restoreStarted) return;
+  restoreStarted = true;
+  const id = storedPlaybackId();
+  if (id == null) return;
+  try {
+    let playback = await fetchPlayback(id, true);
+    if (playback.controller != null) {
+      await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS));
+      playback = await fetchPlayback(id, true);
+    }
+    const state = playback.current?.state;
+    if (
+      playback.controller != null ||
+      playback.queue_revision == null ||
+      state === "stopped" ||
+      state === "completed"
+    ) {
+      forgetPlayback(id);
+      return;
+    }
+    const snapshot = await fetchPlaybackQueue(id);
+    const loaded = await contextOfQueue(snapshot);
+    // Something played here meanwhile.
+    if (currentTrack != null || playbackId != null) return;
+    const sameTrack = playback.current?.track_id === loaded.current.id;
+    playbackId = id;
+    playbackQueueRevision = snapshot.revision;
+    queue = [];
+    skippedUpNextIds = new Set();
+    shuffle = loaded.shuffledIds != null;
+    shuffledIds = loaded.shuffledIds ?? [];
+    currentTrack = loaded.current;
+    playbackContext = loaded.context;
+    unfilled = { context: playbackContext, loadedId: loaded.current.id };
+    duration = (loaded.current.duration_ms ?? 0) / 1000;
+    currentTime = snapshot.position_ms / 1000;
+    // Playing on continues the play, which counts as one listen.
+    const continued = sameTrack ? (playback.current?.play_id ?? null) : null;
+    restored = { playId: continued, positionMs: snapshot.position_ms };
+    unclaimed = {
+      playbackId: id,
+      playId: continued,
+      revision: snapshot.revision,
+    };
+    // Starting writes the queue, a pruned one included, before any report.
+    queueDirty = false;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+      forgetPlayback(id);
+    } else {
+      console.error("Restoring playback failed:", e);
+    }
+  }
+}
+
+// Whether the restored playback is still as this tab left it: no connection
+// holds it, and nothing has played it or changed its queue since.
+async function isLeft(claim: NonNullable<typeof unclaimed>): Promise<boolean> {
+  try {
+    const playback = await fetchPlayback(claim.playbackId, true);
+    return (
+      playback.controller == null &&
+      playback.queue_revision === claim.revision &&
+      (claim.playId == null || playback.current?.play_id === claim.playId)
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Plays the restored track on, in its playback unless another tab or device
+// took that meanwhile, and then in a playback of this tab's own.
+async function startRestored() {
+  const r = restored;
+  const claim = unclaimed;
+  const track = currentTrack;
+  const context = playbackContext;
+  if (!r || !track || !context) return;
+  loading = true;
+  const left = claim != null && (await isLeft(claim));
+  // Something else started or stopped meanwhile, and took over the player.
+  if (restored !== r) return;
+  unclaimed = null;
+  if (!left) playbackId = null;
+  await playTrackInternal(track, context, {
+    positionMs: r.positionMs,
+    playId: left ? (r.playId ?? undefined) : undefined,
+  });
 }
 
 // Continues a playback another device handed this browser. Reporting
@@ -997,6 +1194,11 @@ onForwardedCommand((cmd) => {
 });
 
 function seek(time: number) {
+  if (restored) {
+    restored.positionMs = Math.round(time * 1000);
+    currentTime = time;
+    return;
+  }
   audio.currentTime = time;
 }
 
@@ -1060,6 +1262,10 @@ export function getPlayer() {
     get playbackId() {
       return playbackId;
     },
+    // A play restored after a reload that hasn't played on yet.
+    get restored() {
+      return restored != null;
+    },
     get upNext() {
       return getUpNext();
     },
@@ -1071,6 +1277,8 @@ export function getPlayer() {
     playTrack,
     handOffTo,
     takeOver,
+    restore,
+    loadUpNext: fillUnfilled,
     togglePlayback,
     toggleShuffle,
     resume,

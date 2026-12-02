@@ -607,8 +607,14 @@ export function createPlayback(
   });
 }
 
-export function fetchPlayback(id: string): Promise<PlaybackResponse> {
-  return get<PlaybackResponse>(`/me/playbacks/${encodeURIComponent(id)}`);
+export function fetchPlayback(
+  id: string,
+  includeController = false,
+): Promise<PlaybackResponse> {
+  const query = includeController ? "?inc=controller" : "";
+  return get<PlaybackResponse>(
+    `/me/playbacks/${encodeURIComponent(id)}${query}`,
+  );
 }
 
 // Pass `revision` to require exactly that revision, as a handoff does.
@@ -673,6 +679,28 @@ export function reportPlaybackProgress(
       handoff_token: progress.handoffToken,
     },
   );
+}
+
+// Records the play paused where this page leaves it, in a request that
+// outlives the page. It names no connection: this page's is closing, and
+// binding the play to it would keep the play looking live.
+export function reportLeftPlay(
+  playbackId: string,
+  progress: Omit<PlaybackProgress, "state" | "handoffToken">,
+) {
+  fetch(`${BASE}/me/playbacks/${encodeURIComponent(playbackId)}/progress`, {
+    method: "POST",
+    keepalive: true,
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      queue_revision: progress.queueRevision,
+      track_id: progress.trackId,
+      play_id: progress.playId,
+      position_ms: progress.positionMs,
+      state: "paused",
+      duration_ms: progress.durationMs ?? undefined,
+    }),
+  }).catch(() => {});
 }
 
 // Entity refresh & lock

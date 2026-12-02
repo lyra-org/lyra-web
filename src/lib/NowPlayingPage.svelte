@@ -6,6 +6,7 @@ www.meshiplaw.com/lyra.
 -->
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { getPlayer } from "./player.svelte.ts";
   import CoverImage from "./CoverImage.svelte";
   import FavoriteButton from "./FavoriteButton.svelte";
@@ -14,6 +15,11 @@ www.meshiplaw.com/lyra.
   import VolumeControl from "./VolumeControl.svelte";
 
   const player = getPlayer();
+
+  // A queue restored after a reload loads its tracks once they're shown.
+  $effect(() => {
+    if (player.currentTrack) untrack(() => player.loadUpNext());
+  });
 
   let artistNames = $derived(player.currentArtistNames);
   let track = $derived(
