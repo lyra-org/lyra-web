@@ -70,13 +70,16 @@ async function loadTrack(id: string) {
 }
 
 // The newest queue each client left that nothing plays now, other than this
-// browser's own.
+// browser's own. Lyra's own clients play through a connection, so theirs is
+// left once none holds it, though the server still counts a play paused when
+// its connection closed as live for a while.
 function resumableOf(queues: PlaybackResponse[]): ResumablePlayback[] {
   const live = new Set(playbacks.map((p) => p.playback_id));
   const seen = new Set<string>();
   const kept: ResumablePlayback[] = [];
   for (const p of queues) {
-    if (live.has(p.id) || p.controller != null) continue;
+    if (p.controller != null) continue;
+    if (p.plugin_id != null && live.has(p.id)) continue;
     if (p.id === player.playbackId) continue;
     const client = JSON.stringify([p.plugin_id, p.client_name]);
     if (seen.has(client)) continue;
