@@ -18,7 +18,7 @@ www.meshiplaw.com/lyra.
 
 {#if official}
   <span
-    class="text-xs font-medium text-[#8e5a88] dark:text-[#cfa2c9]"
+    class="rounded-full bg-[#E6CEE3]/60 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#BB7FB5]/25 dark:text-[#E6CEE3]"
     title={origin}>Official</span
   >
 {:else}

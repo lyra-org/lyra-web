@@ -44,6 +44,7 @@ www.meshiplaw.com/lyra.
   import { getSetup } from "./setup.svelte.ts";
   import {
     getPluginUpdates,
+    isAwaitingApproval,
     offeredRelease,
     updateOutcome,
   } from "./pluginUpdates.svelte.ts";
@@ -535,6 +536,8 @@ www.meshiplaw.com/lyra.
   expanded: boolean;
   onnavigate: (() => void) | null;
   ontoggle: () => void;
+  // Items in the group waiting on the user, counted as on the settings button.
+  waiting?: { count: number; label: string };
 })}
   {@const current = header.onnavigate != null && header.current}
   <div
@@ -546,8 +549,15 @@ www.meshiplaw.com/lyra.
       type="button"
       onclick={header.onnavigate ?? header.ontoggle}
       aria-current={current ? "page" : undefined}
-      class="min-w-0 flex-1 rounded-md px-2 py-2 text-left text-sm font-medium"
-      >{header.label}</button
+      class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium"
+      >{header.label}
+      {#if header.waiting && header.waiting.count > 0}
+        <span
+          class="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E6CEE3] px-1 text-[10px] font-semibold text-slate-900 dark:bg-[#BB7FB5] dark:text-white"
+          aria-hidden="true">{header.waiting.count}</span
+        >
+        <span class="sr-only">({header.waiting.label})</span>
+      {/if}</button
     >
     <button
       type="button"
@@ -715,6 +725,12 @@ www.meshiplaw.com/lyra.
             expanded: pluginsExpanded,
             onnavigate: canManagePlugins ? openPluginManagement : null,
             ontoggle: () => (pluginsExpanded = !pluginsExpanded),
+            waiting: canManagePlugins
+              ? {
+                  count: pluginUpdates.awaitingApproval,
+                  label: `${pluginUpdates.awaitingApproval} update${pluginUpdates.awaitingApproval === 1 ? "" : "s"} waiting for approval`,
+                }
+              : undefined,
           })}
         </div>
         <nav
@@ -754,7 +770,19 @@ www.meshiplaw.com/lyra.
                     class:dark:hover:bg-neutral-800={!active}
                     onclick={() => selectPlugin(plugin.id)}
                   >
-                    <div class="font-medium">{plugin.name}</div>
+                    <div class="flex items-center gap-2 font-medium">
+                      <span class="min-w-0 truncate">{plugin.name}</span>
+                      {#if isAwaitingApproval(plugin)}
+                        <span
+                          class="h-2 w-2 shrink-0 rounded-full bg-[#BB7FB5]"
+                          title="Update waiting for approval"
+                          aria-hidden="true"
+                        ></span>
+                        <span class="sr-only"
+                          >(update waiting for approval)</span
+                        >
+                      {/if}
+                    </div>
                     <div
                       class="truncate text-xs text-slate-500 dark:text-neutral-500"
                     >

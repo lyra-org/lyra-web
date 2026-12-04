@@ -22,9 +22,11 @@ import { getAuth } from "./auth.svelte.ts";
 let awaitingApproval = $state(0);
 let request = 0;
 
-export function isAwaitingApproval(plugin: PluginManifestResponse): boolean {
+export function isAwaitingApproval(plugin: {
+  source?: PluginSourceResponse;
+}): boolean {
   return (
-    plugin.source.kind === "repository" &&
+    plugin.source?.kind === "repository" &&
     plugin.source.status === "update_available" &&
     plugin.source.hold != null
   );
