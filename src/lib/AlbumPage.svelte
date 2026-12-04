@@ -18,6 +18,7 @@ www.meshiplaw.com/lyra.
   import { getAuth } from "./auth.svelte.ts";
   import CoverImage from "./CoverImage.svelte";
   import DescriptionSection from "./DescriptionSection.svelte";
+  import ExternalLinks from "./ExternalLinks.svelte";
   import ChangeCoverButton from "./ChangeCoverButton.svelte";
   import CoverManagerModal from "./CoverManagerModal.svelte";
   import { shownCover } from "./covers.svelte.ts";
@@ -244,6 +245,7 @@ www.meshiplaw.com/lyra.
             <span>{fact}</span>
           {/each}
         </div>
+        <ExternalLinks entityId={album.id} revision={album} class="mt-1" />
       </div>
     </div>
 

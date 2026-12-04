@@ -18,6 +18,7 @@ www.meshiplaw.com/lyra.
   import { getPlayer, isUnavailable } from "./player.svelte.ts";
   import { anchorBelow } from "./ContextMenu.svelte";
   import CoverImage from "./CoverImage.svelte";
+  import ExternalLinks from "./ExternalLinks.svelte";
   import ArtistPortraitCard from "./ArtistPortraitCard.svelte";
   import FavoriteButton from "./FavoriteButton.svelte";
   import LyricsPanel from "./LyricsPanel.svelte";
@@ -238,6 +239,7 @@ www.meshiplaw.com/lyra.
             <span>{fact}</span>
           {/each}
         </div>
+        <ExternalLinks entityId={track.id} revision={track} class="mt-1" />
 
         <div class="mt-4 flex items-center gap-2">
           <button

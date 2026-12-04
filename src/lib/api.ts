@@ -62,6 +62,7 @@ import type {
   ServerSettingValue,
   FavoriteStateResponse,
   CheckRatingsResponse,
+  EntityLinksResponse,
   CheckResponse,
   TargetListResponse,
   TargetStateResponse,
@@ -800,6 +801,14 @@ export function fetchExternalIds(
   entityId: string,
 ): Promise<ExternalIdResponse[]> {
   return get<ExternalIdResponse[]>(`/entities/${entityId}/external-ids`);
+}
+
+export function fetchEntityLinks(
+  entityIds: string[],
+): Promise<EntityLinksResponse> {
+  return post<EntityLinksResponse>("/entities/links", {
+    entity_ids: entityIds,
+  });
 }
 
 // Metadata editing

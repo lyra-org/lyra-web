@@ -349,6 +349,23 @@ export interface ExternalIdResponse {
   resolved_value?: string;
 }
 
+// A link to an entity's page on another site, built by the provider that
+// registered the ID type.
+export interface EntityLinkResponse {
+  provider_id: string;
+  // Display name, unique among one entity's links.
+  label: string;
+  scheme?: string;
+  id_type: string;
+  id: string;
+  url: string;
+}
+
+// Each submitted ID's links; `[]` for IDs without any or that can't be seen.
+export interface EntityLinksResponse {
+  links: Record<string, EntityLinkResponse[]>;
+}
+
 // Editable metadata of a release, track or artist, as returned by
 // GET /entities/:id/metadata. `fields` lists exactly the fields the entity
 // supports.

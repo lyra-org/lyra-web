@@ -12,6 +12,7 @@ www.meshiplaw.com/lyra.
   import { getAuth } from "./auth.svelte.ts";
   import CoverImage from "./CoverImage.svelte";
   import DescriptionSection from "./DescriptionSection.svelte";
+  import ExternalLinks from "./ExternalLinks.svelte";
   import ChangeCoverButton from "./ChangeCoverButton.svelte";
   import CoverManagerModal from "./CoverManagerModal.svelte";
   import { shownCover } from "./covers.svelte.ts";
@@ -208,6 +209,11 @@ www.meshiplaw.com/lyra.
             {summary.join(" · ")}
           </p>
         {/if}
+        <ExternalLinks
+          entityId={artist.id}
+          revision={artist}
+          class={summary.length > 0 ? "mt-1" : "mt-2"}
+        />
       </div>
     </div>
 
