@@ -11,7 +11,7 @@ www.meshiplaw.com/lyra.
     getRating,
     isRatingLoading,
     isRatingSaving,
-    loadRating,
+    watchRating,
     rate,
   } from "./ratings.svelte.ts";
 
@@ -50,7 +50,7 @@ www.meshiplaw.com/lyra.
 
   $effect(() => {
     const id = targetId;
-    untrack(() => loadRating(id)).catch(() => {});
+    return untrack(() => watchRating(id));
   });
 
   function starTitle(value: number): string {

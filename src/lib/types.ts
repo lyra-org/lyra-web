@@ -1249,6 +1249,14 @@ export type EventMessage = { type: "event" } & (
   | { event: "connection_closed"; data: { id: string } }
   | { event: "sync_required"; data: Record<string, never> }
   | { event: "playback_state_changed"; data: unknown }
+  | {
+      event: "favorite_changed";
+      data: { target_id: string; target_type: string; favorited: boolean };
+    }
+  | {
+      event: "rating_changed";
+      data: { target_id: string; target_type: string; rating: number | null };
+    }
 );
 
 export type ForwardedCommand =

@@ -12,7 +12,7 @@ www.meshiplaw.com/lyra.
     type MenuAnchor,
   } from "./ContextMenu.svelte";
   import RatingStars from "./RatingStars.svelte";
-  import { getRating, loadRating } from "./ratings.svelte.ts";
+  import { getRating, watchRating } from "./ratings.svelte.ts";
 
   interface Props {
     targetId: string;
@@ -52,7 +52,7 @@ www.meshiplaw.com/lyra.
 
   $effect(() => {
     const id = targetId;
-    untrack(() => loadRating(id)).catch(() => {});
+    return untrack(() => watchRating(id));
   });
 
   async function toggle(e: MouseEvent) {

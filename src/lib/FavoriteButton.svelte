@@ -11,7 +11,7 @@ www.meshiplaw.com/lyra.
     getFavoriteState,
     isFavoriteLoading,
     isFavoriteToggling,
-    loadFavorite,
+    watchFavorite,
     toggleFavorite,
   } from "./favorites.svelte.ts";
 
@@ -51,7 +51,7 @@ www.meshiplaw.com/lyra.
 
   $effect(() => {
     const id = targetId;
-    untrack(() => loadFavorite(id)).catch(() => {});
+    return untrack(() => watchFavorite(id));
   });
 
   async function handleClick(e: MouseEvent) {

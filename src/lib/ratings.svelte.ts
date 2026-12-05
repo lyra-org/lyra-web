@@ -5,6 +5,7 @@
 
 import { checkRatings, setRating, removeRating } from "./api";
 import { createTargetStates } from "./targetStates.svelte.ts";
+import { onEvent } from "./ws.svelte.ts";
 
 // A 1-5 rating, or null when unrated.
 const ratings = createTargetStates((ids) =>
@@ -14,7 +15,16 @@ const ratings = createTargetStates((ids) =>
 export const getRating = ratings.get;
 export const isRatingLoading = ratings.isLoading;
 export const isRatingSaving = ratings.isSaving;
-export const loadRating = ratings.load;
+export const watchRating = ratings.watch;
+
+onEvent((event) => {
+  if (event.event === "rating_changed") {
+    ratings.set(event.data.target_id, event.data.rating);
+  } else if (event.event === "connected" || event.event === "sync_required") {
+    // Changes made before this connection, or dropped from it, never arrive.
+    ratings.markStale();
+  }
+});
 
 /** Sets the caller's rating, or clears it when `rating` is null. */
 export async function rate(
