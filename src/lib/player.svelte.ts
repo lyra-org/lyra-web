@@ -189,10 +189,6 @@ function getUpNext(): UpNextItem[] {
   return items;
 }
 
-function nextContextTrack(): TrackResponse | null {
-  return contextUpcomingTracks()[0] ?? null;
-}
-
 function previousContextTrack(): TrackResponse | null {
   if (!currentTrack || !playbackContext) return null;
   const { tracks } = playbackContext;
@@ -803,22 +799,24 @@ function pause() {
   if (currentTrack) audio.pause();
 }
 
-function nextTrack() {
-  if (queue.length > 0) {
-    const next = queue[0];
-    queue = queue.slice(1);
-    if (shuffle && next.track.id) {
-      shuffledIds = shuffleTracksFrom(next.context.tracks, next.track.id);
+// Plays the up-next item at `index`, passing over everything before it.
+function playFromUpNext(index: number): boolean {
+  const item = getUpNext()[index];
+  if (!item) return false;
+  if (item.source === "queue") {
+    queue = queue.slice(index + 1);
+    if (shuffle && item.track.id) {
+      shuffledIds = shuffleTracksFrom(item.context.tracks, item.track.id);
     }
-    playTrackInternal(next.track, next.context);
-    return;
+  } else {
+    queue = [];
   }
-  const next = nextContextTrack();
-  if (next && playbackContext) {
-    playTrackInternal(next, playbackContext);
-    return;
-  }
-  stop();
+  playTrackInternal(item.track, item.context);
+  return true;
+}
+
+function nextTrack() {
+  if (!playFromUpNext(0)) stop();
 }
 
 function addToQueue(track: TrackResponse, context: PlaybackContext) {
@@ -1285,6 +1283,7 @@ export function getPlayer() {
     pause,
     stop,
     nextTrack,
+    playFromUpNext,
     prevTrack,
     seek,
     setVolume,

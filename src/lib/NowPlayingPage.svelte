@@ -332,39 +332,47 @@ www.meshiplaw.com/lyra.
             <ul class="divide-y divide-slate-100 dark:divide-neutral-800">
               {#each player.upNext as item, idx (item.source + (item.track.id ?? item.track.title) + idx)}
                 {@const artists = item.context.trackArtistNames[item.track.id]}
-                <li class="group flex items-center gap-3 py-2.5">
-                  <div
-                    class="w-6 shrink-0 text-right text-xs text-slate-400 tabular-nums dark:text-neutral-500"
+                <li
+                  class="group flex items-center gap-1 hover:bg-slate-50 dark:hover:bg-neutral-700/50"
+                >
+                  <button
+                    type="button"
+                    class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 text-left"
+                    onclick={() => player.playFromUpNext(idx)}
                   >
-                    {idx + 1}
-                  </div>
-                  <div class="min-w-0 flex-1">
                     <div
-                      class="truncate text-sm text-slate-900 dark:text-neutral-100"
+                      class="w-6 shrink-0 text-right text-xs text-slate-400 tabular-nums dark:text-neutral-500"
                     >
-                      {item.track.title}
+                      {idx + 1}
                     </div>
-                    <div
-                      class="truncate text-xs text-slate-500 dark:text-neutral-400"
-                    >
-                      {artists ?? ""}
-                      {#if item.context.title}
-                        {#if artists}
-                          <span class="text-slate-300 dark:text-neutral-600"
-                            >&middot;</span
-                          >
+                    <div class="min-w-0 flex-1">
+                      <div
+                        class="truncate text-sm text-slate-900 dark:text-neutral-100"
+                      >
+                        {item.track.title}
+                      </div>
+                      <div
+                        class="truncate text-xs text-slate-500 dark:text-neutral-400"
+                      >
+                        {artists ?? ""}
+                        {#if item.context.title}
+                          {#if artists}
+                            <span class="text-slate-300 dark:text-neutral-600"
+                              >&middot;</span
+                            >
+                          {/if}
+                          {item.context.title}
                         {/if}
-                        {item.context.title}
-                      {/if}
+                      </div>
                     </div>
-                  </div>
-                  {#if item.track.duration_ms != null}
-                    <div
-                      class="shrink-0 text-xs text-slate-400 tabular-nums dark:text-neutral-500"
-                    >
-                      {formatDuration(item.track.duration_ms)}
-                    </div>
-                  {/if}
+                    {#if item.track.duration_ms != null}
+                      <div
+                        class="shrink-0 text-xs text-slate-400 tabular-nums dark:text-neutral-500"
+                      >
+                        {formatDuration(item.track.duration_ms)}
+                      </div>
+                    {/if}
+                  </button>
                   <button
                     type="button"
                     class="rounded p-1 text-slate-400 opacity-0 group-hover:opacity-100 hover:bg-slate-200 hover:text-slate-600 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-300"
