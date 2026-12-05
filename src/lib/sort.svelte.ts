@@ -79,6 +79,11 @@ export const listFilters = {
 
 export type ListFilterKey = keyof typeof listFilters;
 
+export const recentlyFavorited: Sort = {
+  sortBy: "favorited_at",
+  sortOrder: "descending",
+};
+
 export const listFilterOptions: { value: ListFilterKey; label: string }[] = [
   { value: "all", label: "All" },
   { value: "favorites", label: "Favorites" },

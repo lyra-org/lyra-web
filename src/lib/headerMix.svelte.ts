@@ -7,6 +7,8 @@ import type { TrackResponse } from "./types";
 import type { PlaybackContext } from "./player.svelte.ts";
 import { mix } from "./mixOptions";
 
+export type FavoritesTab = "tracks" | "albums" | "artists" | "playlists";
+
 export type AppRoute =
   | { page: "login" }
   | { page: "libraries" }
@@ -20,6 +22,7 @@ export type AppRoute =
   | { page: "genre"; id: string }
   | { page: "playlists" }
   | { page: "playlist"; id: string }
+  | { page: "favorites"; tab: FavoritesTab }
   | { page: "now_playing" }
   | { page: "link" }
   | { page: "search"; query: string };
@@ -47,6 +50,7 @@ export function headerMixForRoute(
     case "library_artists":
     case "library_genres":
     case "playlists":
+    case "favorites":
     case "search":
       return null;
     case "libraries":

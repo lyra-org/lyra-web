@@ -10,6 +10,7 @@ www.meshiplaw.com/lyra.
   import FilterControl from "./FilterControl.svelte";
   import { savedFilter, savedSort } from "./sort.svelte.ts";
   import PaginatedList from "./PaginatedList.svelte";
+  import PlaylistRow from "./PlaylistRow.svelte";
   import { fetchPlaylists, createPlaylist, deletePlaylist } from "./api";
   import { getAuth } from "./auth.svelte.ts";
   import type { PlaylistResponse } from "./types";
@@ -150,40 +151,8 @@ www.meshiplaw.com/lyra.
       <div class="space-y-2">
         {#each playlists as playlist (playlist.id ?? playlist.name)}
           <div class="relative">
-            <a
-              href={playlist.id != null
-                ? `#/playlists/${playlist.id}`
-                : undefined}
-              class="block"
-            >
-              <div
-                class="flex items-center justify-between rounded-lg bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:bg-[#1b1d1e] dark:shadow-black/30"
-                class:opacity-50={deleting === playlist.id}
-              >
-                <div class="min-w-0 flex-1">
-                  <h3
-                    class="truncate text-sm font-semibold text-slate-900 dark:text-neutral-100"
-                  >
-                    {playlist.name}
-                  </h3>
-                  <p class="text-xs text-slate-500 dark:text-neutral-400">
-                    {playlist.track_count} track{playlist.track_count !== 1
-                      ? "s"
-                      : ""}
-                    {#if !isOwn(playlist)}
-                      <span class="text-slate-300 dark:text-neutral-600"
-                        >&middot;</span
-                      >
-                      From another user
-                    {/if}
-                    {#if playlist.description}
-                      <span class="text-slate-300 dark:text-neutral-600"
-                        >&middot;</span
-                      >
-                      {playlist.description}
-                    {/if}
-                  </p>
-                </div>
+            <PlaylistRow {playlist} dimmed={deleting === playlist.id}>
+              {#snippet actions()}
                 {#if canDelete(playlist)}
                   <button
                     type="button"
@@ -208,8 +177,8 @@ www.meshiplaw.com/lyra.
                     </svg>
                   </button>
                 {/if}
-              </div>
-            </a>
+              {/snippet}
+            </PlaylistRow>
 
             {#if menuOpenId === playlist.id}
               <div

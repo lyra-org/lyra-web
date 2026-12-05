@@ -13,6 +13,7 @@ www.meshiplaw.com/lyra.
   import {
     listFilterOptions,
     listFilters,
+    recentlyFavorited,
     savedFilter,
     savedSort,
   } from "./sort.svelte.ts";
@@ -31,11 +32,12 @@ www.meshiplaw.com/lyra.
   import { anchorAtPointer, anchorBelow } from "./ContextMenu.svelte";
   import TrackMenu, { type TrackMenuTarget } from "./TrackMenu.svelte";
 
-  interface Props {
-    libraryId: string;
-  }
+  // One library's tracks, or the caller's favorites across every library.
+  type Props =
+    | { libraryId: string; favorites?: false }
+    | { libraryId?: undefined; favorites: true };
 
-  let { libraryId }: Props = $props();
+  let { libraryId, favorites = false }: Props = $props();
 
   const player = getPlayer();
 
@@ -84,24 +86,34 @@ www.meshiplaw.com/lyra.
   function openTrack(track: TrackResponse) {
     if (track.id) window.location.hash = `#/tracks/${track.id}`;
   }
-  const sort = savedSort(
-    untrack(() => `library/${libraryId}/tracks`),
-    "tracks",
+  const view = untrack(() =>
+    favorites ? "favorites/tracks" : `library/${libraryId}/tracks`,
   );
-  const filter = savedFilter(
-    untrack(() => `library/${libraryId}/tracks`),
-    listFilterOptions.map((option) => option.value),
+  const sort = savedSort(
+    view,
+    "tracks",
+    untrack(() => (favorites ? recentlyFavorited : undefined)),
+  );
+  const filter = untrack(() =>
+    favorites
+      ? null
+      : savedFilter(
+          view,
+          listFilterOptions.map((option) => option.value),
+        ),
   );
 </script>
 
 <div class="mx-auto max-w-4xl">
   <PaginatedList
-    scope={`${libraryId}/${sort.sortBy}/${sort.sortOrder}/${filter.value}/${revision}`}
+    scope={`${view}/${sort.sortBy}/${sort.sortOrder}/${filter?.value}/${revision}`}
     label="tracks"
     pageSize={100}
-    empty={filter.value === "all"
-      ? "No tracks in this library."
-      : "No matching tracks."}
+    empty={favorites
+      ? "No favorite tracks yet. Use the heart on a track to add it here."
+      : filter?.value === "all"
+        ? "No tracks in this library."
+        : "No matching tracks."}
     loadPage={(offset, limit) =>
       fetchTracks({
         libraryId,
@@ -109,7 +121,7 @@ www.meshiplaw.com/lyra.
         limit,
         sortBy: sort.sortBy,
         sortOrder: sort.sortOrder,
-        filter: listFilters[filter.value],
+        filter: listFilters[filter?.value ?? "favorites"],
       })}
   >
     {#snippet toolbar()}
@@ -119,7 +131,12 @@ www.meshiplaw.com/lyra.
           bind:sortBy={sort.sortBy}
           bind:sortOrder={sort.sortOrder}
         />
-        <FilterControl options={listFilterOptions} bind:value={filter.value} />
+        {#if filter}
+          <FilterControl
+            options={listFilterOptions}
+            bind:value={filter.value}
+          />
+        {/if}
       </div>
     {/snippet}
     {#snippet children(tracks)}
@@ -202,7 +219,8 @@ www.meshiplaw.com/lyra.
                 {#if track.id}
                   <div
                     class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100"
-                    class:opacity-100={trackMenu?.track.id === track.id ||
+                    class:opacity-100={favorites ||
+                      trackMenu?.track.id === track.id ||
                       getFavoriteState(track.id) === true ||
                       isUnavailable(track)}
                   >

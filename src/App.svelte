@@ -20,6 +20,7 @@ www.meshiplaw.com/lyra.
   import PluginSetupPage from "./lib/PluginSetupPage.svelte";
   import PlaylistList from "./lib/PlaylistList.svelte";
   import PlaylistPage from "./lib/PlaylistPage.svelte";
+  import FavoritesPage from "./lib/FavoritesPage.svelte";
   import NowPlayingPage from "./lib/NowPlayingPage.svelte";
   import Player from "./lib/Player.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
@@ -48,7 +49,11 @@ www.meshiplaw.com/lyra.
     type MenuAnchor,
   } from "./lib/ContextMenu.svelte";
   import MenuItem from "./lib/MenuItem.svelte";
-  import { headerMixForRoute } from "./lib/headerMix.svelte.ts";
+  import {
+    headerMixForRoute,
+    type AppRoute,
+    type FavoritesTab,
+  } from "./lib/headerMix.svelte.ts";
   import { pushEntry, replaceEntry, restoreScroll } from "./lib/history.ts";
   import Logo from "./lib/Logo.svelte";
 
@@ -196,24 +201,7 @@ www.meshiplaw.com/lyra.
     else window.location.hash = "#/";
   }
 
-  type Route =
-    | { page: "login" }
-    | { page: "libraries" }
-    | { page: "library"; id: string }
-    | { page: "library_artists"; id: string }
-    | { page: "library_tracks"; id: string }
-    | { page: "library_genres"; id: string }
-    | { page: "track"; id: string }
-    | { page: "album"; id: string }
-    | { page: "artist"; id: string }
-    | { page: "genre"; id: string }
-    | { page: "playlists" }
-    | { page: "playlist"; id: string }
-    | { page: "now_playing" }
-    | { page: "link" }
-    | { page: "search"; query: string };
-
-  let route = $derived.by((): Route => {
+  let route = $derived.by((): AppRoute => {
     if (hash === "#/login") return { page: "login" };
 
     if (!auth.isLoggedIn) return { page: "login" };
@@ -258,6 +246,14 @@ www.meshiplaw.com/lyra.
     if (playlistMatch) return { page: "playlist", id: playlistMatch[1] };
 
     if (hash === "#/playlists") return { page: "playlists" };
+
+    const favoritesMatch = hash.match(
+      /^#\/favorites(?:\/(albums|artists|playlists))?$/,
+    );
+    if (favoritesMatch) {
+      const tab = (favoritesMatch[1] ?? "tracks") as FavoritesTab;
+      return { page: "favorites", tab };
+    }
 
     return { page: "libraries" };
   });
@@ -346,6 +342,11 @@ www.meshiplaw.com/lyra.
     { label: "Tracks", href: libraryHref("/tracks"), active: isTracksSection },
     { label: "Genres", href: libraryHref("/genres"), active: isGenreSection },
     { label: "Playlists", href: "#/playlists", active: isPlaylistSection },
+    {
+      label: "Favorites",
+      href: "#/favorites",
+      active: route.page === "favorites",
+    },
   ]);
 
   let themeLabel = $derived(
@@ -499,13 +500,13 @@ www.meshiplaw.com/lyra.
           class="order-last -mb-2 flex w-full gap-6 overflow-x-auto sm:mb-0 sm:justify-center xl:pointer-events-none xl:absolute xl:inset-x-0 xl:order-none xl:w-auto"
         >
           <div
-            class="pointer-events-auto flex w-full sm:w-auto sm:shrink-0 sm:gap-6"
+            class="pointer-events-auto flex w-full gap-4 sm:w-auto sm:shrink-0 sm:gap-6"
           >
             {#each navItems as item (item.label)}
               <a
                 href={item.href}
                 aria-current={item.active ? "page" : undefined}
-                class="flex-auto border-b-2 py-2.5 text-center text-sm font-semibold transition-colors sm:flex-none sm:border-0 sm:py-0 sm:text-xl {item.active
+                class="flex-auto border-b-2 py-2.5 text-center text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:border-0 sm:py-0 sm:text-xl {item.active
                   ? 'border-[#BB7FB5] text-slate-900 dark:text-neutral-100'
                   : 'border-transparent text-slate-400 hover:text-slate-600 dark:text-neutral-500 dark:hover:text-neutral-300'}"
                 >{item.label}</a
@@ -775,6 +776,8 @@ www.meshiplaw.com/lyra.
           {#key route.id}
             <PlaylistPage playlistId={route.id} />
           {/key}
+        {:else if route.page === "favorites"}
+          <FavoritesPage tab={route.tab} />
         {:else if route.page === "now_playing"}
           <NowPlayingPage />
         {:else if route.page === "link"}
