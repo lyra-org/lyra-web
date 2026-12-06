@@ -64,7 +64,27 @@ export interface TrackResponse {
   releases?: ReleaseResponse[];
   artists?: ArtistResponse[];
   entries?: EntryResponse[];
+  // Copies of the track, the one it plays first leading.
+  sources?: TrackSourceResponse[];
   chain?: TrackChainPosition;
+}
+
+// A file, or the part of one a CUE sheet marks, that a track plays from.
+export interface TrackSourceResponse {
+  id: string;
+  entry_id: string;
+  available: boolean;
+  // A user chose it to play first; otherwise the first is the best copy.
+  pinned: boolean;
+  start_ms?: number;
+  end_ms?: number;
+  container?: string;
+  codec?: string;
+  bitrate_bps?: number;
+  sample_rate_hz?: number;
+  channels?: number;
+  bit_depth?: number;
+  file_duration_ms?: number;
 }
 
 // Where a track sits in its release chain: tracks Lyra keeps together and in
@@ -179,6 +199,8 @@ export interface ReleaseResponse {
   genres?: string[];
   sort_title?: string;
   available?: boolean;
+  // Present on the release list and lookup.
+  track_count?: number;
   artists?: ArtistResponse[];
   tracks?: TrackResponse[];
   entries?: EntryResponse[];
@@ -458,16 +480,48 @@ export type MetadataChange =
       winner_id: string;
       loser_ids: string[];
       expected?: ManualFill[];
-    };
+    }
+  // Pins the copy the track plays first and takes its tags from on the next
+  // sync; null lets it pick its best copy again.
+  | { action: "set_primary_source"; track_id: string; source_id: string | null }
+  // Takes a copy off into a track of its own on the same albums.
+  | { action: "split_source"; track_id: string; source_id: string }
+  // Keeps two or more releases apart: no longer suggested, never merged
+  // automatically. Restoring withdraws that.
+  | { action: "dismiss_merge_suggestion"; release_ids: string[] }
+  | { action: "restore_merge_suggestion"; release_ids: string[] };
+
+export interface TrackPosition {
+  disc: number;
+  track: number;
+}
+
+// How a losing album's tracks combine with the winner's, each loser planned
+// against the winner as the losers before it leave it.
+export interface ReleaseMergePlan {
+  loser_id: string;
+  // Tracks at one position that are one track: the winner's `track_id` keeps
+  // its ID and takes the other's files as copies.
+  folded_tracks: (TrackPosition & {
+    track_id: string;
+    folded_track_id: string;
+  })[];
+  // `new` for a disc of its own; otherwise it repeats the winner's disc `to`.
+  moved_discs: { from: number; to: number; new: boolean }[];
+  // Positions, after the discs move, where both albums keep their own track.
+  kept_apart: TrackPosition[];
+}
 
 export interface MergePreview {
   winner_id: string;
-  kind: "artist" | "release" | "genre" | "label";
+  kind: "artist" | "release" | "track" | "genre" | "label";
   // A kind counts only what it has; the rest stay 0.
   counts: {
     losers: number;
     releases: number;
     tracks: number;
+    // The losing tracks' files, which the winner holds as further copies.
+    sources: number;
     relatives: number;
   };
   // The differing external IDs the winner keeps as aliases.
@@ -476,9 +530,33 @@ export interface MergePreview {
     id_type: string;
     id_value: string;
   }[];
-  track_collisions: { disc: number; track: number }[];
+  // For an album merge, one per loser.
+  release_plans: ReleaseMergePlan[];
+  // For a track merge, the albums holding no track but losers, which go with
+  // them.
+  removed_release_ids: string[];
   locked_ids: string[];
   manual_fills: ManualFill[];
+}
+
+// Why albums are suggested as one rather than merged automatically.
+export type MergeSuggestionReason =
+  | "linked"
+  | "conflicting_ids"
+  | "different_track"
+  | "ambiguous_track_id"
+  | "tracklist_differs"
+  | "same_title"
+  | "disc_set";
+
+export interface MergeSuggestion {
+  reason: MergeSuggestionReason;
+  // The album a merge keeps, as automatic merging picks it.
+  winner_id: string;
+  loser_ids: string[];
+  // What a merge's preview reports for the same winner and losers.
+  release_plans: ReleaseMergePlan[];
+  dismissed: boolean;
 }
 
 export type MetadataChangePreview =
@@ -496,7 +574,23 @@ export type MetadataChangePreview =
       action: "remove_external_id_alias";
       id_value: string;
     })
-  | ({ action: "merge" } & MergePreview);
+  | ({ action: "merge" } & MergePreview)
+  | {
+      action: "set_primary_source";
+      track_id: string;
+      source_id: string | null;
+      // The copy that plays first now, and whether a user chose it.
+      current_source_id: string | null;
+      pinned: boolean;
+    }
+  | { action: "split_source"; track_id: string; source_id: string }
+  | { action: "dismiss_merge_suggestion"; release_ids: string[] }
+  | {
+      action: "restore_merge_suggestion";
+      release_ids: string[];
+      // Whether a dismissal names them all.
+      dismissed: boolean;
+    };
 
 export type ReleaseType =
   | "album"

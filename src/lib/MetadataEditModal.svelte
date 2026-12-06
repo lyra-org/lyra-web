@@ -8,11 +8,11 @@ www.meshiplaw.com/lyra.
 <script lang="ts">
   import {
     applyMetadataChanges,
-    fetchArtistSummary,
     fetchEntityMetadata,
     fetchExternalIds,
     fetchLabels,
     fetchProviders,
+    fetchTrackFiles,
     previewMetadataChanges,
     refreshEntity,
   } from "./api";
@@ -31,7 +31,10 @@ www.meshiplaw.com/lyra.
     RELEASE_TYPES,
     REQUIRED,
   } from "./metadataFields";
+  import { loadArtistNames, providerDisplayName } from "./reviewNames";
+  import { describeSource, sourceFileName } from "./trackSources";
   import type {
+    EntryResponse,
     ExternalIdResponse,
     LabelResponse,
     MetadataChange,
@@ -45,16 +48,19 @@ www.meshiplaw.com/lyra.
     MetadataSnapshot,
     ProviderResponse,
     ReleaseResponse,
+    TrackResponse,
+    TrackSourceResponse,
   } from "./types";
   import ArtistPicker from "./ArtistPicker.svelte";
   import MergeReview from "./MergeReview.svelte";
   import Modal from "./Modal.svelte";
   import ReleasePicker from "./ReleasePicker.svelte";
+  import TrackPicker from "./TrackPicker.svelte";
 
   interface Props {
     entityId: string;
-    // A saved edit changed what the entity shows. A merge reloads the whole
-    // page instead.
+    // A saved edit changed what the entity shows. A merge or split reloads
+    // the whole page instead.
     onchanged?: () => void;
     onclose: () => void;
   }
@@ -106,13 +112,23 @@ www.meshiplaw.com/lyra.
   // opened from stays.
   let losers = $state<{ id: string; name: string }[]>([]);
 
-  let tab = $state<"details" | "ids" | "merge">("details");
+  // A track's copies, the one it plays first leading, and their files.
+  let sources = $state.raw<TrackSourceResponse[]>([]);
+  let sourceEntries = $state.raw<EntryResponse[]>([]);
+  // The copy chosen to play first, or null to let the track pick its best.
+  let primary = $state<string | null>(null);
+  // Copies to take off into tracks of their own.
+  let splits = $state<string[]>([]);
+
+  let tab = $state<"details" | "ids" | "copies" | "merge">("details");
   let step = $state<"edit" | "review" | "saved">("edit");
   let previews = $state<MetadataChangePreview[]>([]);
   let busy = $state(false);
   let notice = $state<string | null>(null);
   let saved = false;
-  let merged = false;
+  // A merge or split leaves the page showing tracks or albums that changed
+  // shape.
+  let reshaped = false;
 
   let fields = $derived(
     snapshot
@@ -120,9 +136,11 @@ www.meshiplaw.com/lyra.
       : [],
   );
   let noun = $derived(snapshot ? NOUNS[snapshot.entity_type] : "entity");
-  let canMerge = $derived(
-    snapshot?.entity_type === "release" || snapshot?.entity_type === "artist",
-  );
+  let canMerge = $derived(snapshot != null);
+  // Only the first copy can be pinned.
+  let pinnedId = $derived(sources[0]?.pinned ? sources[0].id : null);
+  // A pin outlives the copies beside it, and stays to be cleared.
+  let hasCopies = $derived(sources.length > 1 || pinnedId != null);
 
   let idGroups = $derived.by(() => {
     const byProvider = new Map<string, ProviderGroup>();
@@ -166,6 +184,12 @@ www.meshiplaw.com/lyra.
         fetchExternalIds(id),
         fetchProviders(),
       ]);
+      if (loaded.entity_type === "track") {
+        const track = await fetchTrackFiles(id);
+        sources = track.sources ?? [];
+        sourceEntries = track.entries ?? [];
+        primary = sources[0]?.pinned ? sources[0].id : null;
+      }
       snapshot = loaded;
       reset(loaded);
       ids = loadedIds;
@@ -178,7 +202,10 @@ www.meshiplaw.com/lyra.
           .then((list) => (allLabels = list))
           .catch(() => {});
       }
-      loadArtistNames([...credits, ...relations].map((c) => c.artist_id));
+      loadArtistNames(
+        artistNames,
+        [...credits, ...relations].map((c) => c.artist_id),
+      );
     } catch (err) {
       error = err instanceof Error ? err.message : "Failed to load metadata";
     } finally {
@@ -209,20 +236,6 @@ www.meshiplaw.com/lyra.
       (loaded.fields.relations?.value as MetadataRelationValue[]) ?? [],
     );
     inherit = [];
-  }
-
-  async function loadArtistNames(ids: string[]) {
-    const missing = [...new Set(ids)].filter((id) => !(id in artistNames));
-    const found = await Promise.all(
-      missing.map((id) =>
-        fetchArtistSummary(id)
-          .then((a) => [id, a.name] as const)
-          .catch(() => [id, null] as const),
-      ),
-    );
-    for (const [id, name] of found) {
-      if (name != null) artistNames[id] = name;
-    }
   }
 
   function trimmed(value: string | null | undefined): string | null {
@@ -359,12 +372,30 @@ www.meshiplaw.com/lyra.
     }),
   );
 
+  let copyChanges = $derived<MetadataChange[]>([
+    ...(primary !== pinnedId
+      ? [
+          {
+            action: "set_primary_source" as const,
+            track_id: entityId,
+            source_id: primary,
+          },
+        ]
+      : []),
+    ...splits.map((source_id) => ({
+      action: "split_source" as const,
+      track_id: entityId,
+      source_id,
+    })),
+  ]);
+
   // Edits run first, so that a merge fills in only what they leave out.
   let changeSet = $derived.by((): MetadataChange[] => [
     ...(edits.length > 0
       ? [{ action: "edit_metadata" as const, entity_id: entityId, edits }]
       : []),
     ...idChanges,
+    ...copyChanges,
     ...(losers.length > 0
       ? [
           {
@@ -376,7 +407,9 @@ www.meshiplaw.com/lyra.
       : []),
   ]);
 
-  let changeCount = $derived(edits.length + idChanges.length + losers.length);
+  let changeCount = $derived(
+    edits.length + idChanges.length + copyChanges.length + losers.length,
+  );
   let merging = $derived(losers.length > 0);
 
   let invalidFields = $derived(fields.some((f) => fieldError(f) != null));
@@ -396,6 +429,16 @@ www.meshiplaw.com/lyra.
       changed: idChanges.length > 0,
       problem: invalidIds,
     },
+    ...(hasCopies
+      ? [
+          {
+            id: "copies" as const,
+            label: "Copies",
+            changed: copyChanges.length > 0,
+            problem: false,
+          },
+        ]
+      : []),
     ...(canMerge
       ? [
           {
@@ -445,15 +488,34 @@ www.meshiplaw.com/lyra.
   }
 
   function providerName(providerId: string): string {
-    return (
-      providers.find((p) => p.provider_id === providerId)?.display_name ??
-      providerId
-    );
+    return providerDisplayName(providers, providerId);
   }
 
   function releaseName(release: ReleaseResponse): string {
     const artists = release.artists?.map((a) => a.name).join(", ");
     return artists ? `${release.title} · ${artists}` : release.title;
+  }
+
+  function trackName(track: TrackResponse): string {
+    const album = track.releases?.[0]?.title;
+    return album ? `${track.title} · ${album}` : track.title;
+  }
+
+  function sourceName(id: string | null): string {
+    const source = sources.find((s) => s.id === id);
+    return source ? sourceFileName(source, sourceEntries) : "Unknown file";
+  }
+
+  // The chosen copy stays, as does at least one other.
+  function canSplit(id: string): boolean {
+    if (splits.includes(id)) return true;
+    return id !== primary && splits.length < sources.length - 1;
+  }
+
+  function toggleSplit(id: string) {
+    splits = splits.includes(id)
+      ? splits.filter((s) => s !== id)
+      : [...splits, id];
   }
 
   function toggleInherit(field: MetadataFieldName) {
@@ -514,7 +576,7 @@ www.meshiplaw.com/lyra.
     const fills = next.flatMap((p) =>
       p.action === "merge" ? p.manual_fills : [],
     );
-    loadArtistNames(filledArtistIds(fills));
+    loadArtistNames(artistNames, filledArtistIds(fills));
   }
 
   async function review() {
@@ -539,7 +601,7 @@ www.meshiplaw.com/lyra.
     try {
       await applyMetadataChanges(withExpected(changeSet, previews));
       saved = true;
-      merged = merging;
+      reshaped = merging || splits.length > 0;
       await followIds();
     } catch (err) {
       await reviewAgain(err);
@@ -594,7 +656,7 @@ www.meshiplaw.com/lyra.
   }
 
   function finish() {
-    if (merged) catalogChanged();
+    if (reshaped) catalogChanged();
     else if (saved) onchanged?.();
     onclose();
   }
@@ -1091,10 +1153,85 @@ www.meshiplaw.com/lyra.
         {/each}
       {/each}
     </div>
+  {:else if snapshot && step === "edit" && tab === "copies"}
+    <p class="mb-3 text-sm text-slate-500 dark:text-neutral-400">
+      This track plays the first of its copies that can play, and takes its tags
+      from it.
+    </p>
+    <div class="space-y-3 text-sm">
+      <label class="flex items-start gap-2.5">
+        <input
+          type="radio"
+          name="primary"
+          class="mt-0.5 h-4 w-4 shrink-0 accent-[#BB7FB5]"
+          checked={primary === null}
+          onchange={() => (primary = null)}
+        />
+        <span class="min-w-0">
+          <span class="text-slate-900 dark:text-neutral-100">Best copy</span>
+          <span class="block text-xs text-slate-500 dark:text-neutral-400">
+            Lossless first, then the higher quality
+          </span>
+        </span>
+      </label>
+      {#each sources as source, i (source.id)}
+        {@const split = splits.includes(source.id)}
+        <div class="flex items-start gap-2.5">
+          <label class="flex min-w-0 flex-1 items-start gap-2.5">
+            <input
+              type="radio"
+              name="primary"
+              class="mt-0.5 h-4 w-4 shrink-0 accent-[#BB7FB5]"
+              checked={primary === source.id}
+              disabled={split}
+              onchange={() => (primary = source.id)}
+            />
+            <span class="min-w-0">
+              <span
+                class="block font-mono text-xs break-all text-slate-900 dark:text-neutral-100"
+                class:line-through={split}
+              >
+                {sourceFileName(source, sourceEntries)}
+              </span>
+              <span class="block text-xs text-slate-500 dark:text-neutral-400">
+                {[
+                  i === 0 && "Plays first now",
+                  describeSource(source),
+                  !source.available && "Unavailable",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {#if split}
+                <span
+                  class="block text-xs text-slate-400 dark:text-neutral-500"
+                >
+                  Will become a track of its own
+                </span>
+              {/if}
+            </span>
+          </label>
+          <button
+            type="button"
+            disabled={!canSplit(source.id)}
+            class="shrink-0 rounded-md px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-neutral-700"
+            title={split
+              ? "Keep this copy on the track"
+              : "Take this copy off into a track of its own"}
+            onclick={() => toggleSplit(source.id)}
+          >
+            {split ? "Keep" : "Split off"}
+          </button>
+        </div>
+      {/each}
+    </div>
   {:else if snapshot && step === "edit"}
     <div class="space-y-2">
       <p class="text-sm text-slate-500 dark:text-neutral-400">
         Duplicates added here merge into this {noun} and are deleted.
+        {#if snapshot.entity_type === "track"}
+          Their files become copies of it.
+        {/if}
       </p>
       {#each losers as loser (loser.id)}
         <div class="flex items-center gap-2">
@@ -1116,6 +1253,14 @@ www.meshiplaw.com/lyra.
               ...losers,
               { id: release.id, name: releaseName(release) },
             ];
+          }}
+        />
+      {:else if snapshot.entity_type === "track"}
+        <TrackPicker
+          placeholder="Find a duplicate track…"
+          exclude={[entityId, ...losers.map((l) => l.id)]}
+          onpick={(track) => {
+            losers = [...losers, { id: track.id, name: trackName(track) }];
           }}
         />
       {:else}
@@ -1171,6 +1316,35 @@ www.meshiplaw.com/lyra.
             [preview.id_value],
             [],
           )}
+        {:else if preview.action === "set_primary_source"}
+          {@const stays = preview.source_id === preview.current_source_id}
+          {@render diffRow(
+            "Plays first",
+            preview.source_id == null
+              ? "Picks the best copy again"
+              : stays
+                ? "Stays first whatever copies come and go"
+                : "Its tags become the track's on the next sync",
+            stays
+              ? []
+              : [
+                  preview.current_source_id == null
+                    ? "None"
+                    : `${sourceName(preview.current_source_id)}${preview.pinned ? " (chosen)" : ""}`,
+                ],
+            [
+              preview.source_id == null
+                ? "Best copy"
+                : sourceName(preview.source_id),
+            ],
+          )}
+        {:else if preview.action === "split_source"}
+          {@render diffRow(
+            "Split off",
+            "Becomes a track of its own",
+            [],
+            [sourceName(preview.source_id)],
+          )}
         {:else if preview.action === "merge"}
           <li>
             <MergeReview
@@ -1224,6 +1398,7 @@ www.meshiplaw.com/lyra.
         onclick={() => {
           step = "edit";
           notice = null;
+          error = null;
         }}
       >
         Back

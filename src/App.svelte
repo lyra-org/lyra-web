@@ -33,6 +33,7 @@ www.meshiplaw.com/lyra.
   import { getAuth } from "./lib/auth.svelte.ts";
   import { catalogRevision } from "./lib/catalog.svelte.ts";
   import { getSetup } from "./lib/setup.svelte.ts";
+  import { getMergeSuggestionCounts } from "./lib/mergeSuggestionCounts.svelte.ts";
   import { getPluginUpdates } from "./lib/pluginUpdates.svelte.ts";
   import { getPlayer } from "./lib/player.svelte.ts";
   import { getTheme } from "./lib/theme.svelte.ts";
@@ -60,6 +61,7 @@ www.meshiplaw.com/lyra.
   const auth = getAuth();
   const setup = getSetup();
   const pluginUpdates = getPluginUpdates();
+  const mergeSuggestionCounts = getMergeSuggestionCounts();
   const theme = getTheme();
   const devices = getDevices();
   const player = getPlayer();
@@ -117,6 +119,7 @@ www.meshiplaw.com/lyra.
     if (token == null) {
       setup.clearSession();
       pluginUpdates.clear();
+      mergeSuggestionCounts.clear();
       return;
     }
     if (

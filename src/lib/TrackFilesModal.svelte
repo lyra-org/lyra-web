@@ -6,9 +6,14 @@ www.meshiplaw.com/lyra.
 -->
 
 <script lang="ts">
-  import type { EntryResponse, TrackResponse } from "./types";
-  import { fetchTrackEntries } from "./api";
+  import type {
+    EntryResponse,
+    TrackResponse,
+    TrackSourceResponse,
+  } from "./types";
+  import { fetchTrackFiles } from "./api";
   import Modal from "./Modal.svelte";
+  import { describeSource } from "./trackSources";
 
   interface Props {
     track: TrackResponse;
@@ -18,13 +23,21 @@ www.meshiplaw.com/lyra.
   let { track, onclose }: Props = $props();
 
   let files = $state<EntryResponse[]>([]);
+  let sources = $state.raw<TrackSourceResponse[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let copiedId = $state<string | null>(null);
 
   async function load(id: string) {
     try {
-      files = await fetchTrackEntries(id);
+      const loaded = await fetchTrackFiles(id);
+      sources = loaded.sources ?? [];
+      // In the order playback tries them, the one it plays first leading.
+      const order = (file: EntryResponse) => {
+        const i = sources.findIndex((s) => s.entry_id === file.id);
+        return i === -1 ? sources.length : i;
+      };
+      files = [...(loaded.entries ?? [])].sort((a, b) => order(a) - order(b));
     } catch (err) {
       error = err instanceof Error ? err.message : "Failed to load file info";
     } finally {
@@ -70,9 +83,22 @@ www.meshiplaw.com/lyra.
     return [];
   }
 
+  // A track holding several copies plays the first that is available.
+  function role(file: EntryResponse): string[] {
+    const source = sources.find((s) => s.entry_id === file.id);
+    if (!source) return [];
+    const first =
+      sources.length > 1 && sources[0].id === source.id
+        ? [source.pinned ? "Plays first (chosen)" : "Plays first"]
+        : [];
+    const format = describeSource(source);
+    return [...first, ...(format ? [format] : [])];
+  }
+
   function details(file: EntryResponse): string {
     const modified = since(file.modified_at);
     return [
+      ...role(file),
       ...status(file),
       formatSize(file.size),
       `Modified ${modified}`,

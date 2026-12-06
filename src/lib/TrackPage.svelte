@@ -88,6 +88,13 @@ www.meshiplaw.com/lyra.
     const entries = files?.trackId === track?.id ? files?.entries : undefined;
     const missing = entries?.some((entry) => entry.missing_at) ?? false;
     const rejected = entries?.some((entry) => entry.rejected_at) ?? false;
+    // A track holding several copies plays from any of them.
+    if ((entries?.length ?? 0) > 1) {
+      if (missing && !rejected) {
+        return "A sync couldn't find any of this track's files.";
+      }
+      return "None of this track's files can play.";
+    }
     if (missing && !rejected) return "A sync couldn't find this track's file.";
     if (rejected && !missing) {
       return "A sync found this track's file changed and no longer holding it.";

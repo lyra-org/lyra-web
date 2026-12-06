@@ -37,6 +37,7 @@ import type {
   LibrarySearchResponse,
   ExternalIdResponse,
   LabelResponse,
+  MergeSuggestion,
   MetadataChange,
   MetadataChangePreview,
   MetadataSnapshot,
@@ -380,6 +381,19 @@ export function fetchReleases(opts?: {
   return get<Page<ReleaseResponse>>(`/releases?${params}`, opts?.signal);
 }
 
+// The releases among `ids` the caller can see, at most 100 of them.
+export async function fetchReleasesByIds(
+  ids: string[],
+): Promise<ReleaseResponse[]> {
+  if (ids.length === 0) return [];
+  const params = new URLSearchParams({
+    ids: ids.join(","),
+    inc: "artists",
+    limit: String(ids.length),
+  });
+  return (await get<Page<ReleaseResponse>>(`/releases?${params}`)).items;
+}
+
 export function fetchRelease(id: string): Promise<ReleaseResponse> {
   return get<ReleaseResponse>(
     `/releases/${id}?inc=artists,tracks,covers,track_artists`,
@@ -450,6 +464,11 @@ export function fetchTrackDetail(id: string): Promise<TrackResponse> {
 export async function fetchTrackEntries(id: string): Promise<EntryResponse[]> {
   const track = await get<TrackResponse>(`/tracks/${id}?inc=entries`);
   return track.entries ?? [];
+}
+
+// The track with its copies, the one it plays first leading, and their files.
+export function fetchTrackFiles(id: string): Promise<TrackResponse> {
+  return get<TrackResponse>(`/tracks/${id}?inc=entries,sources`);
 }
 
 export function fetchTrackWithArtists(id: string): Promise<TrackResponse> {
@@ -836,6 +855,21 @@ export function applyMetadataChanges(
   return post<unknown>("/metadata/changes", { changes });
 }
 
+// Groups of the library's albums that may be one but that automatic merging
+// left apart, read from the library as it is at each request.
+export function fetchMergeSuggestions(opts: {
+  libraryId: string;
+  includeDismissed?: boolean;
+  offset?: number;
+  limit?: number;
+}): Promise<Page<MergeSuggestion>> {
+  const params = new URLSearchParams({ library_id: opts.libraryId });
+  if (opts.includeDismissed) params.set("include_dismissed", "true");
+  if (opts.offset) params.set("offset", String(opts.offset));
+  if (opts.limit != null) params.set("limit", String(opts.limit));
+  return get<Page<MergeSuggestion>>(`/metadata/merge-suggestions?${params}`);
+}
+
 export function fetchArtistSummary(id: string): Promise<ArtistResponse> {
   return get<ArtistResponse>(`/artists/${id}`);
 }
@@ -930,6 +964,11 @@ export function startLibrarySync(
     withQuery(`/libraries/${id}/sync`, params),
     {},
   );
+}
+
+// The library's active run, else its latest, else an idle status.
+export function fetchLibrarySyncStatus(id: string): Promise<LibrarySyncStatus> {
+  return get<LibrarySyncStatus>(`/libraries/${encodeURIComponent(id)}/sync`);
 }
 
 // The library's newest 50 runs, newest first.

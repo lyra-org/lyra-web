@@ -33,6 +33,7 @@ www.meshiplaw.com/lyra.
     timeAgo,
   } from "./librarySync";
   import LibraryModal from "./LibraryModal.svelte";
+  import { getMergeSuggestionCounts } from "./mergeSuggestionCounts.svelte.ts";
   import LibrarySyncHistoryModal from "./LibrarySyncHistoryModal.svelte";
   import LibraryRunOptionsModal from "./LibraryRunOptionsModal.svelte";
   import Modal from "./Modal.svelte";
@@ -46,6 +47,7 @@ www.meshiplaw.com/lyra.
 
   const auth = getAuth();
   const canManage = $derived(auth.hasPermission("manage_libraries"));
+  const mergeSuggestionCounts = getMergeSuggestionCounts();
   // A new library points Lyra at a server directory, which takes an admin.
   const canCreate = $derived(auth.hasPermission("admin"));
 
@@ -147,6 +149,10 @@ www.meshiplaw.com/lyra.
 
     statusConnection.set(libraryId, connection);
     syncStatuses = { ...syncStatuses, [libraryId]: status };
+    // A finished run may have changed which albums look alike.
+    if (isActiveSync(current) && !isActiveSync(status)) {
+      mergeSuggestionCounts.invalidate(libraryId);
+    }
   }
 
   const languageNames = new Intl.DisplayNames(undefined, {

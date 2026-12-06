@@ -16,6 +16,10 @@ function expectedOf(preview: MetadataChangePreview): unknown {
     case "merge":
       return preview.manual_fills;
     case "remove_external_id_alias":
+    case "set_primary_source":
+    case "split_source":
+    case "dismiss_merge_suggestion":
+    case "restore_merge_suggestion":
       return undefined;
   }
 }
@@ -50,6 +54,10 @@ function withCurrent(
         manual_fills: current as typeof preview.manual_fills,
       };
     case "remove_external_id_alias":
+    case "set_primary_source":
+    case "split_source":
+    case "dismiss_merge_suggestion":
+    case "restore_merge_suggestion":
       return preview;
   }
 }
