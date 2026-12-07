@@ -9,7 +9,13 @@ www.meshiplaw.com/lyra.
   import MenuItem, { editIcon } from "./MenuItem.svelte";
   import type { PlaylistResponse, TagColor, TrackResponse } from "./types";
   import type { PlaybackContext } from "./player.svelte.ts";
-  import { addPlaylistTracks, fetchPlaylists, fetchAllPages } from "./api";
+  import {
+    addPlaylistTracks,
+    checkPlaylists,
+    fetchAllPages,
+    fetchPlaylists,
+    makePlaylistRequestId,
+  } from "./api";
   import {
     getPlayer,
     isUnavailable,
@@ -68,8 +74,14 @@ www.meshiplaw.com/lyra.
 
   let playlists = $state<PlaylistResponse[]>([]);
   let playlistsLoaded = $state(false);
+  // The playlists already holding the track; adding to one asks first.
+  let held = $state<Set<string>>(new Set());
+  let confirming = $state<string | null>(null);
   let adding = $state<string | null>(null);
   let added = $state<string | null>(null);
+  // An add tried again after a failure repeats its request id, so an add the
+  // server made but couldn't report isn't made twice.
+  const addRequestIds = new Map<string, string>();
 
   let pathSupported = $state(false);
   mixSupport().then(
@@ -85,9 +97,12 @@ www.meshiplaw.com/lyra.
     if (playlistsLoaded) return;
     try {
       const ownerId = getAuth().me?.id;
-      playlists = await fetchAllPages((offset) =>
-        fetchPlaylists({ offset, ownerId }),
-      );
+      const [all, holding] = await Promise.all([
+        fetchAllPages((offset) => fetchPlaylists({ offset, ownerId })),
+        checkPlaylists([trackId]).catch(() => ({}) as Record<string, string[]>),
+      ]);
+      playlists = all;
+      held = new Set(holding[trackId] ?? []);
     } catch {
       // ignore
     } finally {
@@ -118,9 +133,20 @@ www.meshiplaw.com/lyra.
 
   async function handleAddToPlaylist(playlistId: string) {
     if (adding != null) return;
+    if (held.has(playlistId) && confirming !== playlistId) {
+      confirming = playlistId;
+      return;
+    }
+    confirming = null;
     adding = playlistId;
+    let requestId = addRequestIds.get(playlistId);
+    if (requestId == null) {
+      requestId = makePlaylistRequestId();
+      addRequestIds.set(playlistId, requestId);
+    }
     try {
-      await addPlaylistTracks(playlistId, [trackId]);
+      await addPlaylistTracks(playlistId, [trackId], requestId);
+      addRequestIds.delete(playlistId);
       added = playlistId;
       setTimeout(onclose, 500);
     } catch {
@@ -332,10 +358,15 @@ www.meshiplaw.com/lyra.
           class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:text-neutral-200 dark:hover:bg-neutral-600"
           onclick={() => pl.id != null && handleAddToPlaylist(pl.id)}
           disabled={adding != null}
+          title={held.has(pl.id) ? "Already in this playlist" : undefined}
         >
-          {#if added === pl.id}
+          {#if added === pl.id || (held.has(pl.id) && confirming !== pl.id)}
             <svg
-              class="h-4 w-4 text-green-500 dark:text-green-400"
+              class="h-4 w-4 shrink-0"
+              class:text-green-500={added === pl.id}
+              class:dark:text-green-400={added === pl.id}
+              class:text-slate-400={added !== pl.id}
+              class:dark:text-neutral-500={added !== pl.id}
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 20 20"
               fill="currentColor"
@@ -348,7 +379,7 @@ www.meshiplaw.com/lyra.
             </svg>
           {:else}
             <svg
-              class="h-4 w-4 text-slate-400 dark:text-neutral-500"
+              class="h-4 w-4 shrink-0 text-slate-400 dark:text-neutral-500"
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
               viewBox="0 0 24 24"
@@ -362,7 +393,12 @@ www.meshiplaw.com/lyra.
               />
             </svg>
           {/if}
-          {pl.name}
+          <span class="min-w-0 flex-1 truncate">{pl.name}</span>
+          {#if confirming === pl.id}
+            <span class="shrink-0 text-xs text-slate-500 dark:text-neutral-400"
+              >Add again?</span
+            >
+          {/if}
         </button>
       {/each}
     </div>

@@ -47,6 +47,7 @@ import type {
   LibrarySyncFailure,
   LibrarySyncStatus,
   LibrarySyncStartResponse,
+  PlaylistEntriesResponse,
   PlaylistResponse,
   PlaylistTrackResponse,
   TagResponse,
@@ -1124,16 +1125,57 @@ export function fetchPlaylist(id: string): Promise<PlaylistResponse> {
   return get<PlaylistResponse>(`/playlists/${id}?inc=tracks,artists,releases`);
 }
 
-export function createPlaylist(
+const REQUEST_ID_ALPHABET =
+  "_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// Names one playlist create or add. Its retries repeat it, so the server
+// applies the write at most once.
+export function makePlaylistRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(21));
+  return Array.from(bytes, (b) => REQUEST_ID_ALPHABET[b & 63]).join("");
+}
+
+// Sends a write its request id makes safe to repeat, once more when the
+// answer to the first try is lost on the way back.
+async function sendRepeatable<T>(send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (e) {
+    const lost =
+      e instanceof TypeError ||
+      (e instanceof ApiError && e.status >= 502 && e.status <= 504);
+    if (!lost) throw e;
+    return send();
+  }
+}
+
+function conflictBody<T extends { code: string }>(
+  e: unknown,
+  code: T["code"],
+): T | null {
+  if (!(e instanceof ApiError) || e.status !== 409) return null;
+  const body = e.body as { code?: unknown } | undefined;
+  return body?.code === code ? (body as T) : null;
+}
+
+// Creates a playlist. A create repeating an earlier one's request id answers
+// with the playlist that one made.
+export async function createPlaylist(
   name: string,
-  description?: string | null,
-  isPublic?: boolean | null,
+  requestId: string,
 ): Promise<PlaylistResponse> {
-  return post<PlaylistResponse>("/playlists", {
-    name,
-    description: description ?? undefined,
-    is_public: isPublic ?? undefined,
-  });
+  try {
+    return await sendRepeatable(() =>
+      post<PlaylistResponse>("/playlists", { name, request_id: requestId }),
+    );
+  } catch (e) {
+    const created = conflictBody<{
+      code: "playlist_already_created";
+      playlist_id: string;
+    }>(e, "playlist_already_created");
+    if (!created) throw e;
+    return get<PlaylistResponse>(`/playlists/${created.playlist_id}`);
+  }
 }
 
 export function updatePlaylist(
@@ -1147,24 +1189,68 @@ export function updatePlaylist(
   return patch<PlaylistResponse>(`/playlists/${id}`, data);
 }
 
-export function deletePlaylist(id: string): Promise<void> {
-  return del<void>(`/playlists/${id}`);
+// Deletes a playlist, only at `expectedRevision` when given; see
+// playlistRevisionConflict.
+export function deletePlaylist(
+  id: string,
+  expectedRevision?: number,
+): Promise<void> {
+  const query =
+    expectedRevision != null ? `?expected_revision=${expectedRevision}` : "";
+  return del<void>(`/playlists/${id}${query}`);
 }
 
-export function addPlaylistTracks(
+// The revision a playlist is at, when a delete failed for naming another.
+export function playlistRevisionConflict(e: unknown): number | null {
+  return (
+    conflictBody<{
+      code: "playlist_revision_conflict";
+      current_revision: number;
+    }>(e, "playlist_revision_conflict")?.current_revision ?? null
+  );
+}
+
+// Adds tracks to the end of a playlist. An add repeating an earlier one's
+// request id answers with the entries that one added.
+export async function addPlaylistTracks(
   id: string,
   trackIds: string[],
-): Promise<PlaylistTrackResponse[]> {
-  return post<PlaylistTrackResponse[]>(`/playlists/${id}/tracks`, {
-    track_ids: trackIds,
-  });
+  requestId: string,
+): Promise<PlaylistEntriesResponse> {
+  try {
+    return await sendRepeatable(() =>
+      post<PlaylistEntriesResponse>(`/playlists/${id}/tracks`, {
+        track_ids: trackIds,
+        request_id: requestId,
+      }),
+    );
+  } catch (e) {
+    const added = conflictBody<{
+      code: "tracks_already_added";
+      revision: number;
+      entries: PlaylistTrackResponse[];
+    }>(e, "tracks_already_added");
+    if (!added) throw e;
+    return { revision: added.revision, items: added.entries };
+  }
+}
+
+// The caller's own playlists holding each track, by track id.
+export async function checkPlaylists(
+  trackIds: string[],
+): Promise<Record<string, string[]>> {
+  const res = await post<{ held: Record<string, string[]> }>(
+    "/playlists/check",
+    { track_ids: trackIds },
+  );
+  return res.held;
 }
 
 export function removePlaylistTracks(
   id: string,
   entryIds: string[],
-): Promise<PlaylistTrackResponse[]> {
-  return post<PlaylistTrackResponse[]>(`/playlists/${id}/tracks/remove`, {
+): Promise<PlaylistEntriesResponse> {
+  return post<PlaylistEntriesResponse>(`/playlists/${id}/tracks/remove`, {
     entry_ids: entryIds,
   });
 }
@@ -1172,8 +1258,8 @@ export function removePlaylistTracks(
 export function removePlaylistTrack(
   id: string,
   entryId: string,
-): Promise<PlaylistTrackResponse[]> {
-  return del<PlaylistTrackResponse[]>(
+): Promise<PlaylistEntriesResponse> {
+  return del<PlaylistEntriesResponse>(
     `/playlists/${id}/tracks/${encodeURIComponent(entryId)}`,
   );
 }
@@ -1182,8 +1268,8 @@ export function movePlaylistTrack(
   id: string,
   entryId: string,
   position: number,
-): Promise<PlaylistTrackResponse[]> {
-  return patch<PlaylistTrackResponse[]>(
+): Promise<PlaylistEntriesResponse> {
+  return patch<PlaylistEntriesResponse>(
     `/playlists/${id}/tracks/${encodeURIComponent(entryId)}`,
     { position },
   );

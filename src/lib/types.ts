@@ -664,8 +664,17 @@ export interface PlaylistResponse {
   description?: string | null;
   tracks?: PlaylistTrackResponse[];
   owner_id?: string | null;
+  // Raised by every change to the playlist, including its entries.
+  revision: number;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+// What an entry write answers with: the playlist's revision after it and the
+// entries it touched (added, removed, or the whole list after a move).
+export interface PlaylistEntriesResponse {
+  revision: number;
+  items: PlaylistTrackResponse[];
 }
 
 export type CreditType =

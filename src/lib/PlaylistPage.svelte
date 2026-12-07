@@ -14,6 +14,7 @@ www.meshiplaw.com/lyra.
     updatePlaylist,
     removePlaylistTrack,
     movePlaylistTrack,
+    playlistRevisionConflict,
   } from "./api";
   import {
     getPlayer,
@@ -47,6 +48,8 @@ www.meshiplaw.com/lyra.
   let editName = $state("");
   let editDescription = $state("");
   let saving = $state(false);
+  // Set when a delete found the playlist changed since it loaded.
+  let changedBeforeDelete = $state(false);
 
   // Only the owner changes a playlist; an admin may also delete it.
   let isOwner = $derived(playlist != null && playlist.owner_id === auth.me?.id);
@@ -125,10 +128,11 @@ www.meshiplaw.com/lyra.
     if (!playlist?.id || !editName.trim() || saving) return;
     saving = true;
     try {
-      resource.value = await updatePlaylist(playlist.id, {
+      const updated = await updatePlaylist(playlist.id, {
         name: editName.trim(),
         description: editDescription.trim() || null,
       });
+      resource.value = { ...updated, tracks: playlist.tracks };
       editing = false;
     } catch {
       // ignore
@@ -137,22 +141,28 @@ www.meshiplaw.com/lyra.
     }
   }
 
+  // Deletes the playlist as shown, so a change made since on another device
+  // stops the delete until the page has caught up.
   async function handleDelete() {
     if (!playlist?.id) return;
+    changedBeforeDelete = false;
     try {
-      await deletePlaylist(playlist.id);
+      await deletePlaylist(playlist.id, playlist.revision);
       window.location.hash = "#/playlists";
-    } catch {
-      // ignore
+    } catch (e) {
+      if (playlistRevisionConflict(e) == null) return;
+      changedBeforeDelete = true;
+      await resource.reload();
     }
   }
 
   async function handleRemoveTrack(entryId: string) {
     if (!playlist?.id) return;
     try {
-      await removePlaylistTrack(playlist.id, entryId);
+      const { revision } = await removePlaylistTrack(playlist.id, entryId);
       resource.value = {
         ...playlist,
+        revision,
         tracks: (playlist.tracks ?? []).filter((t) => t.entry_id !== entryId),
       };
     } catch {
@@ -163,12 +173,20 @@ www.meshiplaw.com/lyra.
   async function handleMove(entryId: string, newPosition: number) {
     if (!playlist?.id) return;
     try {
-      const updatedItems = await movePlaylistTrack(
+      const { revision, items } = await movePlaylistTrack(
         playlist.id,
         entryId,
         newPosition,
       );
-      resource.value = { ...playlist, tracks: updatedItems };
+      // The moved list comes without artists or releases; keep those shown.
+      const shown = new Map(
+        (playlist.tracks ?? []).map((t) => [t.entry_id, t]),
+      );
+      resource.value = {
+        ...playlist,
+        revision,
+        tracks: items.map((item) => ({ ...shown.get(item.entry_id), ...item })),
+      };
     } catch {
       // ignore
     }
@@ -248,6 +266,12 @@ www.meshiplaw.com/lyra.
               <span>{formatTotalDuration(totalDuration)}</span>
             {/if}
           </div>
+          {#if changedBeforeDelete}
+            <p class="mt-2 text-sm text-slate-500 dark:text-neutral-400">
+              This playlist changed since it was opened, so it wasn't deleted.
+              It's shown as it is now; delete it again to remove it.
+            </p>
+          {/if}
         {/if}
       </div>
       {#if !editing}

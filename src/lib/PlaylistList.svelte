@@ -11,7 +11,13 @@ www.meshiplaw.com/lyra.
   import { savedFilter, savedSort } from "./sort.svelte.ts";
   import PaginatedList from "./PaginatedList.svelte";
   import PlaylistRow from "./PlaylistRow.svelte";
-  import { fetchPlaylists, createPlaylist, deletePlaylist } from "./api";
+  import {
+    createPlaylist,
+    deletePlaylist,
+    fetchPlaylists,
+    makePlaylistRequestId,
+    playlistRevisionConflict,
+  } from "./api";
   import { getAuth } from "./auth.svelte.ts";
   import type { PlaylistResponse } from "./types";
 
@@ -22,16 +28,23 @@ www.meshiplaw.com/lyra.
   let showCreate = $state(false);
   let newName = $state("");
   let creating = $state(false);
+  // Kept until the create goes through, so trying again after a failure
+  // can't make the playlist twice.
+  let createRequestId = makePlaylistRequestId();
 
   let menuOpenId = $state<string | null>(null);
   let deleting = $state<string | null>(null);
+  // The name of a playlist a delete left alone for having changed since the
+  // list loaded.
+  let changedBeforeDelete = $state<string | null>(null);
 
   async function handleCreate(e: SubmitEvent) {
     e.preventDefault();
     if (!newName.trim() || creating) return;
     creating = true;
     try {
-      await createPlaylist(newName.trim());
+      await createPlaylist(newName.trim(), createRequestId);
+      createRequestId = makePlaylistRequestId();
       await list?.reload();
       newName = "";
       showCreate = false;
@@ -42,14 +55,20 @@ www.meshiplaw.com/lyra.
     }
   }
 
-  async function handleDelete(id: string) {
+  // Deletes the playlist as listed, so a change made since on another device
+  // stops the delete until the list has caught up.
+  async function handleDelete(playlist: PlaylistResponse) {
     menuOpenId = null;
-    deleting = id;
+    changedBeforeDelete = null;
+    deleting = playlist.id;
     try {
-      await deletePlaylist(id);
+      await deletePlaylist(playlist.id, playlist.revision);
       await list?.reload();
-    } catch {
-      // ignore
+    } catch (e) {
+      if (playlistRevisionConflict(e) != null) {
+        changedBeforeDelete = playlist.name;
+        await list?.reload();
+      }
     } finally {
       deleting = null;
     }
@@ -103,6 +122,7 @@ www.meshiplaw.com/lyra.
         onclick={() => {
           showCreate = false;
           newName = "";
+          createRequestId = makePlaylistRequestId();
         }}
       >
         Cancel
@@ -117,6 +137,13 @@ www.meshiplaw.com/lyra.
         + New playlist
       </button>
     </div>
+  {/if}
+
+  {#if changedBeforeDelete != null}
+    <p class="mb-4 text-sm text-slate-500 dark:text-neutral-400">
+      “{changedBeforeDelete}” changed since the list loaded, so it wasn't
+      deleted. Delete it again to remove it as it is now.
+    </p>
   {/if}
 
   <PaginatedList
@@ -195,7 +222,7 @@ www.meshiplaw.com/lyra.
                   onclick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (playlist.id != null) handleDelete(playlist.id);
+                    handleDelete(playlist);
                   }}
                 >
                   <svg
